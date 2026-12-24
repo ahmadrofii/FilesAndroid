@@ -14,6 +14,55 @@ jobs:
       - name: Unzip project
         run: unzip -q MacFilesRS.zip
 
+      - name: Patch sources
+        run: |
+          cat > MacFilesRS/src/lib.rs <<'EOF'
+          mod app;
+          mod fsops;
+          mod icons;
+          mod platform;
+          mod theme;
+
+          pub use app::App;
+
+          #[cfg(target_os = "android")]
+          #[no_mangle]
+          fn android_main(app: winit::platform::android::activity::AndroidApp) {
+              use winit::platform::android::EventLoopBuilderExtAndroid;
+
+              android_logger::init_once(
+                  android_logger::Config::default().with_max_level(log::LevelFilter::Info),
+              );
+              platform::init(&app);
+              let handle = app.clone();
+              let options = eframe::NativeOptions {
+                  event_loop_builder: Some(Box::new(move |builder| {
+                      builder.with_android_app(handle);
+                  })),
+                  ..Default::default()
+              };
+              let _ = eframe::run_native(
+                  "MacFiles",
+                  options,
+                  Box::new(|cc| Ok(Box::new(App::new(cc)))),
+              );
+          }
+
+          #[cfg(not(target_os = "android"))]
+          pub fn run_desktop() -> Result<(), eframe::Error> {
+              let options = eframe::NativeOptions {
+                  viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1100.0, 700.0]),
+                  ..Default::default()
+              };
+              eframe::run_native(
+                  "MacFiles",
+                  options,
+                  Box::new(|cc| Ok(Box::new(App::new(cc)))),
+              )
+          }
+          EOF
+          sed -i 's/Stroke::new(\([0-9]\+\.[0-9]\+\),/Stroke::new(\1_f32,/g' MacFilesRS/src/app.rs MacFilesRS/src/icons.rs
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
